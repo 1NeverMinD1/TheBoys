@@ -5,6 +5,7 @@
  *
  * Что создаётся:
  *  - 4 клуба из моков фронта (зоны, тарифы, места со схемой зала);
+ *  - ещё SEED_EXTRA_CLUBS сгенерированных клубов по Астане (по умолчанию 46, всего 50);
  *  - игрок     player@theboys.kz / password123
  *  - админы    admin@<id-клуба>.kz / admin12345   (например admin@respawn-arena.kz)
  *  - «живая» загрузка: чтобы занятость была похожа на моки (seatsFree),
@@ -19,12 +20,17 @@ import { generateBookingId } from '../../bookings/booking-id';
 import { addHoursToDate, toAstanaDate, toAstanaTime } from '../../common/time/astana-time';
 import { buildTypeOrmOptions } from '../typeorm.config';
 import { seedClubs } from './clubs.data';
+import { generateClubs } from './generated-clubs';
 
 // Сколько мест в ряду на схеме зала (просто чтобы схема выглядела прилично)
 const COLUMNS: Record<string, number> = { standard: 6, vip: 5, bootcamp: 5, console: 2 };
 
 /** Заливает тестовые данные в уже подключённую базу (используется и в e2e-тестах) */
-export async function runSeed(ds: DataSource, log: (msg: string) => void = console.log) {
+export async function runSeed(
+  ds: DataSource,
+  log: (msg: string) => void = console.log,
+  options: { extraClubs?: number } = {},
+) {
   const q = (sql: string, params: unknown[] = []) => ds.query(sql, params);
 
   log('🧹 Очищаю таблицы...');
@@ -49,7 +55,9 @@ export async function runSeed(ds: DataSource, log: (msg: string) => void = conso
   const now = new Date();
   const hourStart = new Date(Math.floor(now.getTime() / 3_600_000) * 3_600_000);
 
-  for (const club of seedClubs) {
+  const clubs = [...seedClubs, ...generateClubs(options.extraClubs ?? 0)];
+
+  for (const club of clubs) {
     log(`🏠 ${club.name}`);
     await q(
       `INSERT INTO clubs (id, name, city, address, lat, lng, phone, open_time, close_time, is_24h,
@@ -86,13 +94,13 @@ export async function runSeed(ds: DataSource, log: (msg: string) => void = conso
       // Места: id как в моках фронта — "<zoneId>-seat-<номер>"
       const cols = COLUMNS[zone.type] ?? 6;
       const seatIds: string[] = [];
-      for (let n = 1; n <= zone.seatsTotal; n++) {
-        const id = `${zone.id}-seat-${n}`;
-        seatIds.push(id);
-        await q(`INSERT INTO seats (id, zone_id, number, x, y) VALUES ($1,$2,$3,$4,$5)`, [
-          id, zone.id, n, (n - 1) % cols, Math.floor((n - 1) / cols),
-        ]);
-      }
+      const numbers = Array.from({ length: zone.seatsTotal }, (_, i) => i + 1);
+      seatIds.push(...numbers.map((n) => `${zone.id}-seat-${n}`));
+      await q(
+        `INSERT INTO seats (id, zone_id, number, x, y)
+         SELECT unnest($1::text[]), $2, unnest($3::int[]), unnest($4::int[]), unnest($5::int[])`,
+        [seatIds, zone.id, numbers, numbers.map((n) => (n - 1) % cols), numbers.map((n) => Math.floor((n - 1) / cols))],
+      );
 
       // Демо-загрузка: занимаем (seatsTotal - seatsFree) мест через одно-два,
       // чтобы на схеме было видно вперемешку свободные и занятые
@@ -146,11 +154,11 @@ async function insertBooking(
     [id, b.userId, b.clubId, b.zoneId, b.tariffId, toAstanaDate(b.startsAt), toAstanaTime(b.startsAt),
      b.hours, b.startsAt, endsAt, b.total, b.name, b.phone],
   );
-  for (const seatId of b.seatIds) {
-    await q(`INSERT INTO booking_seats (booking_id, seat_id, starts_at, ends_at) VALUES ($1,$2,$3,$4)`, [
-      id, seatId, b.startsAt, endsAt,
-    ]);
-  }
+  await q(
+    `INSERT INTO booking_seats (booking_id, seat_id, starts_at, ends_at)
+     SELECT $1, unnest($2::text[]), $3, $4`,
+    [id, b.seatIds, b.startsAt, endsAt],
+  );
 }
 
 // Запуск как скрипта: npm run seed
@@ -162,7 +170,8 @@ if (require.main === module) {
   }
   (async () => {
     const ds = await new DataSource(buildTypeOrmOptions()).initialize();
-    await runSeed(ds);
+    const extraClubs = Number(process.env.SEED_EXTRA_CLUBS ?? 46);
+    await runSeed(ds, console.log, { extraClubs: Number.isFinite(extraClubs) ? extraClubs : 46 });
     await ds.destroy();
   })().catch((err) => {
     console.error('❌ Ошибка сидинга:', err);
