@@ -19,6 +19,6 @@ export interface BookingRequest {
 
 export interface Booking extends BookingRequest {
   id: string;
-  status: "pending_payment" | "confirmed";
+  status: "pending_payment" | "confirmed" | "cancelled" | "completed";
   createdAt: string;
 }

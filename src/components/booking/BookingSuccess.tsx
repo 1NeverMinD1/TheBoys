@@ -59,10 +59,10 @@ export function BookingSuccess({
           Вернуться к клубу
         </Link>
         <Link
-          to="/"
+          to="/profile"
           className="rounded-xl bg-violet-600 px-5 py-2.5 font-medium transition hover:bg-violet-500"
         >
-          На главную
+          Мои брони
         </Link>
       </div>
     </div>

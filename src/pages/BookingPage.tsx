@@ -19,6 +19,8 @@ import { DateTimePicker } from "@/components/booking/DateTimePicker";
 import { SeatMap } from "@/components/booking/SeatMap";
 import { BookingSummary } from "@/components/booking/BookingSummary";
 import { BookingSuccess } from "@/components/booking/BookingSuccess";
+import { useAuth } from "@/store/auth";
+import { useMyBookings } from "@/store/bookings";
 
 const inputClass =
   "w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2.5 text-sm outline-none placeholder:text-neutral-500 focus:border-violet-500";
@@ -35,8 +37,10 @@ export function BookingPage() {
   const [tariffId, setTariffId] = useState<string | null>(null);
   const [hourlyCount, setHourlyCount] = useState(2);
   const [seatIds, setSeatIds] = useState<string[]>([]);
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
+  const user = useAuth((s) => s.user);
+  const addBooking = useMyBookings((s) => s.add);
+  const [name, setName] = useState(user?.name ?? "");
+  const [phone, setPhone] = useState(user?.phone ?? "");
 
   const zone =
     club?.zones.find((item) => item.id === searchParams.get("zone")) ??
@@ -157,18 +161,29 @@ export function BookingPage() {
     if (!canSubmit || !effectiveStart) {
       return;
     }
-    createBooking.mutate({
-      clubId: club.id,
-      zoneId: zone.id,
-      seatIds: bookedSeatIds,
-      date,
-      startTime: effectiveStart,
-      tariffId: tariff.id,
-      hours,
-      total,
-      customerName: name.trim(),
-      customerPhone: phone,
-    });
+    createBooking.mutate(
+      {
+        clubId: club.id,
+        zoneId: zone.id,
+        seatIds: bookedSeatIds,
+        date,
+        startTime: effectiveStart,
+        tariffId: tariff.id,
+        hours,
+        total,
+        customerName: name.trim(),
+        customerPhone: phone,
+      },
+      {
+        onSuccess: (booking) =>
+          addBooking({
+            ...booking,
+            clubName: club.name,
+            zoneName: zone.name,
+            seatsLabel,
+          }),
+      },
+    );
   };
 
   return (

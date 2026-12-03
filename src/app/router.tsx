@@ -6,6 +6,8 @@ import { MapPage } from "@/pages/MapPage";
 import { ClubPage } from "@/pages/ClubPage";
 import { BookingPage } from "@/pages/BookingPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
+import { LoginPage } from "@/pages/LoginPage";
+import { ProfilePage } from "@/pages/ProfilePage";
 
 export const router = createBrowserRouter([
   {
@@ -17,6 +19,8 @@ export const router = createBrowserRouter([
       { path: "clubs/:clubId", element: <ClubPage /> },
       { path: "clubs/:clubId/booking", element: <BookingPage /> },
       { path: "map", element: <MapPage /> },
+      { path: "login", element: <LoginPage /> },
+      { path: "profile", element: <ProfilePage /> },
       { path: "*", element: <NotFoundPage /> },
     ],
   },
