@@ -6,6 +6,7 @@ import { ZoneSection } from "@/components/club/ZoneSection";
 import { AboutClub } from "@/components/club/AboutClub";
 import { BookingSidebar } from "@/components/club/BookingSidebar";
 import { ClubPageSkeleton } from "@/components/club/ClubPageSkeleton";
+import { ReviewsSection } from "@/components/club/ReviewsSection";
 
 export function ClubPage() {
   const { clubId } = useParams();
@@ -57,6 +58,7 @@ export function ClubPage() {
             />
           )}
           <AboutClub club={club} />
+          <ReviewsSection club={club} />
         </div>
 
         {selectedZone && (

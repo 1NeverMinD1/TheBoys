@@ -18,7 +18,7 @@ export function MainLayout() {
     { to: "/clubs", label: "Клубы", end: false },
     { to: "/map", label: "Карта", end: false },
     ...(user ? [{ to: "/profile", label: "Мои брони", end: false }] : []),
-    ...(user?.role === "admin"
+    ...(user?.role === "club_admin"
       ? [{ to: "/admin", label: "Кабинет клуба", end: false }]
       : []),
   ];

@@ -11,7 +11,7 @@ interface BookingSummaryProps {
   total: number;
   canSubmit: boolean;
   isSubmitting: boolean;
-  isError: boolean;
+  errorMessage: string | null;
   onSubmit: () => void;
 }
 
@@ -26,7 +26,7 @@ export function BookingSummary({
   total,
   canSubmit,
   isSubmitting,
-  isError,
+  errorMessage,
   onSubmit,
 }: BookingSummaryProps) {
   const rows = [
@@ -68,14 +68,14 @@ export function BookingSummary({
         {isSubmitting ? "Создаём бронь..." : "Забронировать"}
       </button>
 
-      {isError && (
-        <p className="mt-3 text-center text-sm text-red-400">
-          Не удалось создать бронь, попробуй ещё раз
+      {errorMessage && (
+        <p className="mt-3 rounded-lg bg-red-500/10 px-3 py-2 text-center text-sm text-red-300">
+          {errorMessage}
         </p>
       )}
 
       <p className="mt-3 text-center text-xs text-neutral-500">
-        Оплата будет доступна после подтверждения брони
+        После брони места держатся 10 минут, за это время её нужно оплатить
       </p>
     </div>
   );
