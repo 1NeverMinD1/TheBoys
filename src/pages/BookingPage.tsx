@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router";
-import { useClub } from "@/hooks/useClubs";
-import { useCreateBooking, useZoneSeats } from "@/hooks/useBooking";
+import { Link, useLocation, useParams, useSearchParams } from "react-router";
+import { useQueryClient } from "@tanstack/react-query";
+import { clubKeys, useClub } from "@/hooks/useClubs";
+import { bookingKeys, useCreateBooking, useZoneSeats } from "@/hooks/useBooking";
 import {
   addHours,
   calcTotal,
@@ -12,6 +13,9 @@ import {
   isValidPhone,
 } from "@/lib/booking";
 import { pluralize } from "@/lib/format";
+import { formatWorkingHours } from "@/lib/club";
+import { seatsLabel as formatSeats } from "@/lib/time";
+import { ApiError, errorMessage } from "@/api/client";
 import { zoneTypeLabels } from "@/lib/labels";
 import { StepCard } from "@/components/booking/StepCard";
 import { TariffPicker } from "@/components/booking/TariffPicker";
@@ -20,7 +24,6 @@ import { SeatMap } from "@/components/booking/SeatMap";
 import { BookingSummary } from "@/components/booking/BookingSummary";
 import { BookingSuccess } from "@/components/booking/BookingSuccess";
 import { useAuth } from "@/store/auth";
-import { useMyBookings } from "@/store/bookings";
 
 const inputClass =
   "w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2.5 text-sm outline-none placeholder:text-neutral-500 focus:border-violet-500";
@@ -28,6 +31,8 @@ const inputClass =
 export function BookingPage() {
   const { clubId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
+  const queryClient = useQueryClient();
   const { data: club, isLoading, isError } = useClub(clubId);
   const createBooking = useCreateBooking();
 
@@ -38,7 +43,6 @@ export function BookingPage() {
   const [hourlyCount, setHourlyCount] = useState(2);
   const [seatIds, setSeatIds] = useState<string[]>([]);
   const user = useAuth((s) => s.user);
-  const addBooking = useMyBookings((s) => s.add);
   const [name, setName] = useState(user?.name ?? "");
   const [phone, setPhone] = useState(user?.phone ?? "");
 
@@ -49,8 +53,12 @@ export function BookingPage() {
     zone?.tariffs.find((item) => item.id === tariffId) ?? zone?.tariffs[0];
   const fixedTime = tariff?.kind === "night" ? tariff.timeFrom : null;
   const effectiveStart = fixedTime ?? startTime;
-  const slots = useMemo(() => getTimeSlots(date), [date]);
-  const seatsQuery = useZoneSeats(club?.id, zone?.id, date, effectiveStart);
+  const hours = tariff ? getTariffHours(tariff, hourlyCount) : 1;
+  const slots = useMemo(
+    () => (club ? getTimeSlots(date, club.workingHours, hours) : []),
+    [club, date, hours],
+  );
+  const seatsQuery = useZoneSeats(club?.id, zone?.id, date, effectiveStart, hours);
 
   if (isLoading) {
     return (
@@ -91,39 +99,31 @@ export function BookingPage() {
       ? seats.map((seat) => seat.id)
       : []
     : seatIds;
-  const hours = getTariffHours(tariff, hourlyCount);
   const total = calcTotal(
     tariff,
     hourlyCount,
     isRoom ? 1 : bookedSeatIds.length,
   );
 
-  const seatsLabel = isRoom
-    ? roomAvailable
-      ? "вся комната"
-      : "не выбраны"
-    : bookedSeatIds.length > 0
-      ? seats
-          .filter((seat) => bookedSeatIds.includes(seat.id))
-          .map((seat) => `№${seat.number}`)
-          .join(", ")
-      : "не выбраны";
+  const seatsLabel =
+    bookedSeatIds.length === 0
+      ? "не выбраны"
+      : formatSeats(
+          seats.filter((seat) => bookedSeatIds.includes(seat.id)).map((seat) => seat.number),
+          isRoom,
+        );
 
   const canSubmit =
     Boolean(effectiveStart) &&
     bookedSeatIds.length > 0 &&
     name.trim().length >= 2 &&
     isValidPhone(phone) &&
-    !createBooking.isPending;
+    !createBooking.isPending &&
+    Boolean(user);
 
   if (createBooking.data) {
     return (
-      <BookingSuccess
-        booking={createBooking.data}
-        clubName={club.name}
-        zoneName={zone.name}
-        seatsLabel={seatsLabel}
-      />
+      <BookingSuccess booking={createBooking.data} isRoom={isRoom} />
     );
   }
 
@@ -135,6 +135,13 @@ export function BookingPage() {
 
   const handleTariffChange = (id: string) => {
     setTariffId(id);
+    setStartTime(null);
+    setSeatIds([]);
+  };
+
+  const handleHourlyCountChange = (count: number) => {
+    setHourlyCount(count);
+    setStartTime(null);
     setSeatIds([]);
   };
 
@@ -175,13 +182,15 @@ export function BookingPage() {
         customerPhone: phone,
       },
       {
-        onSuccess: (booking) =>
-          addBooking({
-            ...booking,
-            clubName: club.name,
-            zoneName: zone.name,
-            seatsLabel,
-          }),
+        onError: (error) => {
+          if (error instanceof ApiError && error.code === "SEAT_TAKEN") {
+            setSeatIds([]);
+            queryClient.invalidateQueries({ queryKey: bookingKeys.seats });
+          }
+          if (error instanceof ApiError && error.code === "PRICE_CHANGED") {
+            queryClient.invalidateQueries({ queryKey: clubKeys.all });
+          }
+        },
       },
     );
   };
@@ -233,7 +242,7 @@ export function BookingPage() {
               selectedId={tariff.id}
               hourlyCount={hourlyCount}
               onSelect={handleTariffChange}
-              onHourlyCountChange={setHourlyCount}
+              onHourlyCountChange={handleHourlyCountChange}
             />
           </StepCard>
 
@@ -244,6 +253,7 @@ export function BookingPage() {
               slots={slots}
               startTime={startTime}
               fixedTime={fixedTime}
+              workingHoursLabel={formatWorkingHours(club.workingHours)}
               onDateChange={handleDateChange}
               onTimeChange={handleTimeChange}
             />
@@ -341,9 +351,22 @@ export function BookingPage() {
               total={total}
               canSubmit={canSubmit}
               isSubmitting={createBooking.isPending}
-              isError={createBooking.isError}
+              errorMessage={errorMessage(createBooking.error)}
               onSubmit={handleSubmit}
             />
+            {!user && (
+              <div className="mt-4 rounded-2xl border border-violet-500/40 bg-violet-600/10 p-5 text-center">
+                <p className="mb-3 text-sm text-neutral-300">
+                  Чтобы забронировать, войди в аккаунт
+                </p>
+                <Link
+                  to={`/login?redirect=${encodeURIComponent(location.pathname + location.search)}`}
+                  className="inline-block rounded-xl bg-violet-600 px-5 py-2.5 text-sm font-semibold transition hover:bg-violet-500"
+                >
+                  Войти или зарегистрироваться
+                </Link>
+              </div>
+            )}
           </div>
         </aside>
       </div>

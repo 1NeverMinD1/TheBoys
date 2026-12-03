@@ -1,19 +1,19 @@
-import { mockClubs } from "@/mocks/clubs";
-import { toClubSummary } from "@/lib/club";
+import { request } from "@/api/client";
 import type { Club, ClubSummary } from "@/types/club";
+import type { Review } from "@/types/review";
 
-const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-export async function getClubs(): Promise<ClubSummary[]> {
-  await delay(400);
-  return mockClubs.map(toClubSummary);
+export function getClubs() {
+  return request<ClubSummary[]>("/clubs");
 }
 
-export async function getClubById(id: string): Promise<Club> {
-  await delay(300);
-  const club = mockClubs.find((item) => item.id === id);
-  if (!club) {
-    throw new Error("Клуб не найден");
-  }
-  return club;
+export function getClubById(id: string) {
+  return request<Club>(`/clubs/${encodeURIComponent(id)}`);
+}
+
+export function getReviews(clubId: string) {
+  return request<Review[]>(`/clubs/${encodeURIComponent(clubId)}/reviews`);
+}
+
+export function createReview(clubId: string, input: { rating: number; text: string }) {
+  return request<Review>(`/clubs/${encodeURIComponent(clubId)}/reviews`, { method: "POST", body: input });
 }

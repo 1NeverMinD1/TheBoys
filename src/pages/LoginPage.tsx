@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { Navigate, useSearchParams } from "react-router";
-import { useAuth, type UserRole } from "@/store/auth";
-import { mockClubs } from "@/mocks/clubs";
-import { isValidPhone } from "@/lib/booking";
+import { useMutation } from "@tanstack/react-query";
+import { login, register } from "@/api/auth";
+import { errorMessage } from "@/api/client";
+import { useAuth } from "@/store/auth";
+import type { AuthResponse } from "@/types/user";
 
 const inputClass =
   "w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2.5 text-sm outline-none placeholder:text-neutral-500 focus:border-violet-500";
@@ -10,46 +12,70 @@ const inputClass =
 const buttonClass =
   "w-full rounded-xl bg-violet-600 py-3 font-semibold transition hover:bg-violet-500 disabled:cursor-not-allowed disabled:bg-neutral-800 disabled:text-neutral-500";
 
+const demoAccounts = [
+  { label: "Игрок", email: "player@theboys.kz", password: "password123" },
+  { label: "Админ клуба", email: "admin@respawn-arena.kz", password: "admin12345" },
+];
+
+type Mode = "login" | "register";
+
 export function LoginPage() {
   const user = useAuth((s) => s.user);
-  const login = useAuth((s) => s.login);
+  const setSession = useAuth((s) => s.setSession);
   const [searchParams] = useSearchParams();
-  const [role, setRole] = useState<UserRole>("player");
+  const [mode, setMode] = useState<Mode>("login");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
-  const [clubId, setClubId] = useState(mockClubs[0].id);
-  const [step, setStep] = useState<"form" | "code">("form");
-  const [code, setCode] = useState("");
+
+  const auth = useMutation({
+    mutationFn: (): Promise<AuthResponse> =>
+      mode === "login"
+        ? login(email.trim(), password)
+        : register({
+            email: email.trim(),
+            password,
+            name: name.trim(),
+            phone: phone.trim() || undefined,
+          }),
+    onSuccess: (data) => setSession(data.accessToken, data.user),
+  });
 
   if (user) {
-    const fallback = user.role === "admin" ? "/admin" : "/profile";
+    const fallback = user.role === "club_admin" ? "/admin" : "/profile";
     return <Navigate to={searchParams.get("redirect") ?? fallback} replace />;
   }
 
-  const canSendCode = name.trim().length >= 2 && isValidPhone(phone);
+  const canSubmit =
+    email.includes("@") &&
+    password.length >= (mode === "register" ? 8 : 1) &&
+    (mode === "login" || name.trim().length >= 2) &&
+    !auth.isPending;
 
-  const roleTab = (value: UserRole, label: string) => (
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    if (canSubmit) {
+      auth.mutate();
+    }
+  };
+
+  const switchMode = (next: Mode) => {
+    setMode(next);
+    auth.reset();
+  };
+
+  const tab = (value: Mode, label: string) => (
     <button
       type="button"
-      onClick={() => setRole(value)}
+      onClick={() => switchMode(value)}
       className={`flex-1 rounded-lg py-2.5 text-sm font-semibold transition ${
-        role === value
-          ? "bg-violet-600 text-white"
-          : "text-neutral-400 hover:text-white"
+        mode === value ? "bg-violet-600 text-white" : "text-neutral-400 hover:text-white"
       }`}
     >
       {label}
     </button>
   );
-
-  const handleConfirm = () => {
-    login({
-      name: name.trim(),
-      phone,
-      role,
-      clubId: role === "admin" ? clubId : null,
-    });
-  };
 
   return (
     <div className="mx-auto max-w-md py-6">
@@ -57,94 +83,94 @@ export function LoginPage() {
         <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-violet-600 text-2xl font-black">
           G
         </div>
-        <h1 className="text-3xl font-black">Вход в GameClubs</h1>
-        <p className="mt-2 text-neutral-400">
-          Брони и история в одном аккаунте
-        </p>
+        <h1 className="text-3xl font-black">
+          {mode === "login" ? "Вход в GameClubs" : "Регистрация"}
+        </h1>
+        <p className="mt-2 text-neutral-400">Брони, оплата и история в одном аккаунте</p>
       </div>
 
-      <div className="space-y-5 rounded-2xl border border-neutral-800 bg-neutral-900 p-6">
-        {step === "form" ? (
-          <>
-            <div className="flex gap-1 rounded-xl bg-neutral-950 p-1">
-              {roleTab("player", "Я игрок")}
-              {roleTab("admin", "Я администратор клуба")}
-            </div>
-            <input
-              type="text"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              placeholder="Имя"
-              autoComplete="name"
-              className={inputClass}
-            />
-            <input
-              type="tel"
-              value={phone}
-              onChange={(event) => setPhone(event.target.value)}
-              placeholder="+7 700 000 00 00"
-              autoComplete="tel"
-              inputMode="tel"
-              className={inputClass}
-            />
-            {role === "admin" && (
-              <select
-                value={clubId}
-                onChange={(event) => setClubId(event.target.value)}
-                className={inputClass}
-              >
-                {mockClubs.map((club) => (
-                  <option key={club.id} value={club.id}>
-                    {club.name}
-                  </option>
-                ))}
-              </select>
-            )}
-            <button
-              type="button"
-              disabled={!canSendCode}
-              onClick={() => setStep("code")}
-              className={buttonClass}
-            >
-              Получить код по SMS
-            </button>
-          </>
-        ) : (
-          <>
-            <p className="text-sm text-neutral-400">
-              Код отправлен на <span className="text-white">{phone}</span>
-            </p>
-            <input
-              type="text"
-              value={code}
-              onChange={(event) =>
-                setCode(event.target.value.replace(/\D/g, "").slice(0, 4))
-              }
-              inputMode="numeric"
-              placeholder="••••"
-              className={`${inputClass} text-center text-2xl tracking-[0.5em]`}
-            />
-            <button
-              type="button"
-              disabled={code.length !== 4}
-              onClick={handleConfirm}
-              className={buttonClass}
-            >
-              Войти
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setStep("form");
-                setCode("");
-              }}
-              className="w-full text-sm text-neutral-400 hover:text-white"
-            >
-              Изменить номер
-            </button>
-          </>
+      <form
+        onSubmit={handleSubmit}
+        className="space-y-4 rounded-2xl border border-neutral-800 bg-neutral-900 p-6"
+      >
+        <div className="flex gap-1 rounded-xl bg-neutral-950 p-1">
+          {tab("login", "Вход")}
+          {tab("register", "Регистрация")}
+        </div>
+
+        {mode === "register" && (
+          <input
+            type="text"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="Имя"
+            autoComplete="name"
+            className={inputClass}
+          />
         )}
-      </div>
+        <input
+          type="email"
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+          placeholder="Email"
+          autoComplete="email"
+          className={inputClass}
+        />
+        {mode === "register" && (
+          <input
+            type="tel"
+            value={phone}
+            onChange={(event) => setPhone(event.target.value)}
+            placeholder="Телефон (необязательно)"
+            autoComplete="tel"
+            inputMode="tel"
+            className={inputClass}
+          />
+        )}
+        <input
+          type="password"
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+          placeholder={mode === "register" ? "Пароль, минимум 8 символов" : "Пароль"}
+          autoComplete={mode === "login" ? "current-password" : "new-password"}
+          className={inputClass}
+        />
+
+        {auth.isError && (
+          <p className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-300">
+            {errorMessage(auth.error)}
+          </p>
+        )}
+
+        <button type="submit" disabled={!canSubmit} className={buttonClass}>
+          {auth.isPending ? "Подождите..." : mode === "login" ? "Войти" : "Создать аккаунт"}
+        </button>
+      </form>
+
+      {mode === "login" && (
+        <div className="mt-6 rounded-2xl border border-dashed border-neutral-800 p-4">
+          <p className="mb-3 text-center text-xs uppercase tracking-wide text-neutral-500">
+            Демо-аккаунты
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            {demoAccounts.map((account) => (
+              <button
+                key={account.email}
+                type="button"
+                onClick={() => {
+                  setEmail(account.email);
+                  setPassword(account.password);
+                  auth.reset();
+                }}
+                className="rounded-lg border border-neutral-800 bg-neutral-950 px-3 py-2 text-left text-sm transition hover:border-violet-500"
+              >
+                <span className="block font-semibold">{account.label}</span>
+                <span className="block truncate text-xs text-neutral-500">{account.email}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

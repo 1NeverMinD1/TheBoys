@@ -1,27 +1,23 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-
-export type UserRole = "player" | "admin";
-
-export interface User {
-  name: string;
-  phone: string;
-  role: UserRole;
-  clubId: string | null;
-}
+import type { User } from "@/types/user";
 
 interface AuthState {
+  token: string | null;
   user: User | null;
-  login: (user: User) => void;
+  setSession: (token: string, user: User) => void;
+  setUser: (user: User) => void;
   logout: () => void;
 }
 
 export const useAuth = create<AuthState>()(
   persist(
     (set) => ({
+      token: null,
       user: null,
-      login: (user) => set({ user }),
-      logout: () => set({ user: null }),
+      setSession: (token, user) => set({ token, user }),
+      setUser: (user) => set({ user }),
+      logout: () => set({ token: null, user: null }),
     }),
     { name: "gc-auth" },
   ),

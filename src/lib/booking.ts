@@ -1,4 +1,12 @@
-import type { Tariff } from "@/types/club";
+import type { Tariff, WorkingHours } from "@/types/club";
+
+const ASTANA_OFFSET_MS = 5 * 60 * 60 * 1000;
+
+export function astanaNow(): { date: string; hour: number } {
+  const shifted = new Date(Date.now() + ASTANA_OFFSET_MS);
+  const date = `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, "0")}-${String(shifted.getUTCDate()).padStart(2, "0")}`;
+  return { date, hour: shifted.getUTCHours() };
+}
 
 export function toDateValue(date: Date): string {
   const year = date.getFullYear();
@@ -15,7 +23,7 @@ export function fromDateValue(value: string): Date {
 export function getNextDays(
   count: number,
 ): { value: string; label: string; sub: string }[] {
-  const today = new Date();
+  const today = fromDateValue(astanaNow().date);
   return Array.from({ length: count }, (_, index) => {
     const date = new Date(
       today.getFullYear(),
@@ -36,12 +44,48 @@ export function getNextDays(
   });
 }
 
-export function getTimeSlots(dateValue: string): string[] {
-  const now = new Date();
-  const isToday = dateValue === toDateValue(now);
-  return Array.from({ length: 24 }, (_, hour) => hour)
-    .filter((hour) => !isToday || hour > now.getHours())
-    .map((hour) => `${String(hour).padStart(2, "0")}:00`);
+export type SlotState = "free" | "past" | "closed";
+
+export interface TimeSlot {
+  value: string;
+  state: SlotState;
+}
+
+function toMinutes(time: string): number {
+  const [hour, minute] = time.split(":").map(Number);
+  return hour * 60 + minute;
+}
+
+export function isOpenAt(hours: WorkingHours, minuteOfDay: number): boolean {
+  if (hours.is24h) {
+    return true;
+  }
+  const open = toMinutes(hours.open);
+  const close = toMinutes(hours.close);
+  const minute = ((minuteOfDay % 1440) + 1440) % 1440;
+  return open < close ? minute >= open && minute < close : minute >= open || minute < close;
+}
+
+export function fitsWorkingHours(hours: WorkingHours, startTime: string, duration: number): boolean {
+  const start = toMinutes(startTime);
+  return Array.from({ length: duration * 2 }, (_, index) => start + index * 30).every((minute) =>
+    isOpenAt(hours, minute),
+  );
+}
+
+export function getTimeSlots(dateValue: string, hours: WorkingHours, duration: number): TimeSlot[] {
+  const now = astanaNow();
+  const isToday = dateValue === now.date;
+  return Array.from({ length: 24 }, (_, hour) => {
+    const value = `${String(hour).padStart(2, "0")}:00`;
+    let state: SlotState = "free";
+    if (isToday && hour <= now.hour) {
+      state = "past";
+    } else if (!fitsWorkingHours(hours, value, duration)) {
+      state = "closed";
+    }
+    return { value, state };
+  });
 }
 
 export function addHours(time: string, hours: number): string {
