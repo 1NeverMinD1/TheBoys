@@ -128,6 +128,12 @@ describe('The Boys API (e2e)', () => {
       expect(reg.body.user).toMatchObject({ email: 'new@mail.kz', role: 'player', phone: '+77001234567' });
       expect(reg.body.user.passwordHash).toBeUndefined();
 
+      const spaced = await http
+        .post('/auth/register')
+        .send({ email: 'spaced@mail.kz', password: 'password123', name: 'Пробелы', phone: '+7 701 234 56 78' })
+        .expect(201);
+      expect(spaced.body.user.phone).toBe('+77012345678');
+
       await http.post('/auth/register').send({ email: 'new@mail.kz', password: 'password123', name: 'Дубль' }).expect(409);
       const bad = await http.post('/auth/login').send({ email: 'new@mail.kz', password: 'wrong-pass' }).expect(401);
       expect(bad.body.code).toBe('INVALID_CREDENTIALS');

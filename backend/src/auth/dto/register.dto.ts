@@ -17,6 +17,6 @@ export class RegisterDto {
 
   /** Телефон в формате +7XXXXXXXXXX (необязательно) */
   @IsOptional()
-  @Matches(/^\+?\d{11}$/, { message: 'Телефон должен содержать 11 цифр' })
+  @Matches(/^\D*(\d\D*){11}$/, { message: 'Телефон должен содержать 11 цифр' })
   phone?: string;
 }
